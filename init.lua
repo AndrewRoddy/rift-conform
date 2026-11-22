@@ -6,12 +6,11 @@
 -- lines that changed get swapped into the buffer, and it's saved again.
 local M = {}
 
--- rift.replace_lines also eats the newline after the range, and it takes
--- two undos. So put that newline back, and in Normal mode do the edit
--- inside a quick trip to Insert mode so a single `u` undoes it.
+-- rift.replace_lines takes two undos (it deletes, then inserts), so from
+-- Normal mode the edit goes inside a quick trip to Insert mode and a
+-- single `u` undoes it.
 local function set_lines(s, e, lines)
   local out = { table.unpack(lines) }
-  if #out > 0 and e < rift.get_line_count() then out[#out + 1] = "" end
   local wrap = rift.get_mode() == "normal"
   if wrap then rift.exec_action("mode:insert") end
   rift.replace_lines(s, e, out)
@@ -45,8 +44,7 @@ local opts = {
   },
 }
 
-local seq = 0
-local pending = {}       -- formatter runs still going, by spawn tag
+local on_done           -- defined below run()
 local resave = {}        -- buffers we're saving again after formatting
 local last_error = {}    -- the last error from each formatter
 
@@ -118,10 +116,21 @@ local function run(buf, path, name)
     args[i] = (a:gsub("%$FILENAME", function() return path end))
   end
 
-  seq = seq + 1
-  local tag = "conform:" .. seq
-  pending[tag] = { buf = buf, path = path, formatter = name }
-  rift.spawn(cmd, args, tag)
+  local job = { buf = buf, path = path, formatter = name, stdout = {}, stderr = {} }
+  local function collect(into)
+    return function(lines)
+      for _, line in ipairs(lines) do into[#into + 1] = line end
+    end
+  end
+  local id = rift.job.start({
+    cmd = cmd,
+    args = args,
+    on_stdout = collect(job.stdout),
+    on_stderr = collect(job.stderr),
+    on_exit = function(code) on_done(job, code == 0) end,
+  })
+  -- Formatters here read the file, not stdin.
+  rift.job.close_stdin(id)
 end
 
 local function split_lines(text)
@@ -173,13 +182,14 @@ local function apply_diff(new)
   return true
 end
 
-local function on_done(ev)
-  local job = pending[ev.tag]
-  pending[ev.tag] = nil
-
-  if not ev.success then
-    local msg = (ev.output or ""):match("[^\r\n]+") or "exited with an error"
-    last_error[job.formatter] = ev.output
+function on_done(job, success)
+  if not success then
+    local output = table.concat(job.stderr, "\n")
+    if #job.stdout > 0 then
+      output = output .. (output ~= "" and "\n" or "") .. table.concat(job.stdout, "\n")
+    end
+    local msg = output:match("[^\r\n]+") or "exited with an error"
+    last_error[job.formatter] = output
     rift.notify("warn", "conform: " .. job.formatter .. " failed: " .. msg)
     return
   end
@@ -188,9 +198,9 @@ local function on_done(ev)
   -- Leave the buffer alone if you've switched away or typed since saving,
   -- because the formatted text would be out of date.
   if rift.current_buf() ~= job.buf or rift.is_dirty() then return end
-  local lines = split_lines(ev.output or "")
-  -- The output has stderr on the end. Drop any warnings so they don't end
-  -- up in the file.
+  -- Only stdout, so stderr never ends up in the file. Just in case a
+  -- formatter prints warnings to stdout too, drop those.
+  local lines = job.stdout
   while #lines > 0 and lines[#lines]:match("^%[warn%]") do lines[#lines] = nil end
   if apply_diff(lines) then
     resave[job.buf] = true
@@ -276,9 +286,6 @@ function M.setup(user_opts)
     end
   end)
 
-  rift.on("UserEvent", function(ev)
-    if ev.name == "ShellDone" and pending[ev.tag] then on_done(ev) end
-  end)
 end
 
 M._apply_diff = apply_diff
