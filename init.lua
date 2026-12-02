@@ -26,6 +26,7 @@ local opts = {
     javascript = { "prettier" },
     typescript = { "prettier" },
     json = { "prettier" },
+    cs = { "csharpier" },
   },
   formatters = {
     prettier = {
@@ -34,6 +35,11 @@ local opts = {
       -- $FILENAME becomes the file's path. prettier prints the result.
       args = { "$FILENAME" },
     },
+    csharpier = {
+      -- `dotnet tool install -g csharpier` (CSharpier 1.x).
+      command = "csharpier",
+      args = { "format", "--write-stdout", "$FILENAME" },
+    },
   },
   -- The filetype for each extension, named like Neovim names them. In
   -- Neovim .jsx is javascriptreact, so it isn't formatted unless you add it.
@@ -41,6 +47,7 @@ local opts = {
     js = "javascript", mjs = "javascript", cjs = "javascript",
     ts = "typescript", mts = "typescript", cts = "typescript",
     json = "json",
+    cs = "cs",
   },
 }
 
@@ -60,8 +67,8 @@ local function file_exists(path)
 end
 
 -- Looks for `name` on PATH. On Windows it also tries .exe, .cmd and .bat,
--- and bun's install folder, since rift might not get the same PATH Neovim
--- does.
+-- and bun's and dotnet's tool folders, since rift might not get the same
+-- PATH Neovim does.
 local function find_executable(name)
   if name:find("[/\\]") then return file_exists(name) and name or nil end
   local dirs = {}

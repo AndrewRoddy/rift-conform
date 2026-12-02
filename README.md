@@ -12,9 +12,10 @@ or type before it finishes, the result is dropped.
 | `:Format` | Format the current buffer now |
 | `:ConformInfo` | Show the formatters, the executable found and the last error |
 
-Out of the box it runs prettier on JavaScript, TypeScript and JSON.
-Executables are looked up on `PATH` and in `~/.bun/bin` (`.exe`, `.cmd`,
-`.bat` on Windows).
+Out of the box it runs prettier on JavaScript, TypeScript and JSON, and
+[CSharpier](https://csharpier.com) on C# (`dotnet tool install -g csharpier`).
+Executables are looked up on `PATH`, `~/.bun/bin` and `~/.dotnet/tools`
+(`.exe`, `.cmd`, `.bat` on Windows).
 
 ## Options
 
